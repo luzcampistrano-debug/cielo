@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mapa del cielo</title>
+<meta name="claude:search" content="Mapa del cielo interactivo que muestra estrellas, planetas, la Luna y constelaciones según la ubicación y la hora. Se mueve con el dedo o con la cámara y la brújula del teléfono, y da una guía para orientarse con la estrella Polar, la Cruz del Sur y Orión. Se parece a apps como Sky Map o Stellarium.">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0d22;--deep:#05071a;--ink:#eef1ff;--mute:#a6acd6;--line:#262c5a;--ice:#7fe3ff;--coral:#ff8a7a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Sora,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;margin:0}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:#141943;padding:0 14px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+button.on{background:var(--ice);color:#04122a;border-color:var(--ice)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:14px 16px 8px;display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+header h1{font-size:30px}
+#where{color:var(--mute);font-size:14px}
+#stage{position:relative;height:62vh;min-height:360px;background:var(--deep);overflow:hidden;touch-action:none}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+#sky{position:absolute;inset:0;width:100%;height:100%}
+#hud{position:absolute;left:10px;top:10px;font-size:13px;background:#05071acc;padding:6px 10px;border-radius:10px;pointer-events:none}
+#card{position:absolute;left:10px;right:10px;bottom:10px;background:#0d1132f2;border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:none}
+#card h3{font-size:20px}
+#card p{margin:4px 0 0;font-size:14px;color:var(--mute)}
+#card .x{position:absolute;right:6px;top:6px;min-height:36px;padding:0 10px;background:none;border:0;font-size:20px}
+</style>
+<header>
+  <div><h1>Mapa del cielo</h1><div id="where">Calculando…</div></div>
+  <button id="camBtn">Usar cámara y brújula</button>
+</header>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="sky"></canvas>
+  <div id="hud"></div>
+  <div id="card"><button class="x" id="cardX" aria-label="Cerrar">×</button><h3 id="cardT"></h3><p id="cardS"></p><p id="cardD"></p></div>
+</div>
+
+<style>
+.bar{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line)}
+.bar button{flex:1 1 auto}
+#msg{padding:0 16px;font-size:14px;color:var(--coral)}
+.time{display:flex;align-items:center;gap:10px;padding:10px 16px}
+.time input[type=range]{flex:1;accent-color:var(--ice);height:44px}
+#tlabel{font-size:14px;min-width:120px;text-align:right}
+</style>
+<div class="bar" id="dirs">
+  <button data-az="0">Norte</button><button data-az="90">Este</button><button data-az="180">Sur</button><button data-az="270">Oeste</button><button data-up="1">Arriba</button>
+</div>
+<div class="bar">
+  <button id="zin">Acercar</button><button id="zout">Alejar</button><button id="gridBtn" class="on">Cuadrícula</button><button id="linesBtn" class="on">Constelaciones</button>
+</div>
+<div class="time"><button id="nowBtn">Ahora</button><input type="range" id="tslider" min="-720" max="720" step="10" value="0" aria-label="Cambiar la hora"><span id="tlabel"></span></div>
+<p id="msg"></p>
+
+<style>
+section{padding:22px 16px;max-width:1240px;margin:0 auto}
+section h2{font-size:26px;margin-bottom:6px}
+.sub{color:var(--mute);font-size:15px;margin:0 0 14px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:8px}
+#list button{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:10px 12px;min-height:56px;background:#11163c}
+#list b{font-weight:600}
+#list small{display:block;color:var(--mute);font-size:13px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;margin-left:10px}
+</style>
+<section>
+  <h2>Ahora en tu cielo</h2>
+  <p class="sub">Toca uno para apuntar hacia él. Un puño con el brazo estirado mide unos 10° de altura.</p>
+  <div id="list"></div>
+</section>
+
+<style>
+#guide{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
+.g{background:#11163c;border-radius:16px;padding:16px;border-left:4px solid var(--line)}
+.g.ok{border-left-color:var(--ice)}
+.g h3{font-size:19px;margin-bottom:6px}
+.g p{margin:0 0 6px;font-size:15px}
+.g .st{font-size:13px;color:var(--mute)}
+.g.ok .st{color:var(--ice)}
+</style>
+<section>
+  <h2>Cómo orientarte con el cielo</h2>
+  <p class="sub">Cada tarjeta te dice si funciona ahora mismo desde donde estás.</p>
+  <div id="guide"></div>
+</section>
+
+<style>
+.loc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;align-items:end}
+.loc label{font-size:14px;color:var(--mute);display:grid;gap:4px}
+.loc input{min-height:44px;font-size:16px;border-radius:12px;border:1px solid var(--line);background:#11163c;padding:0 12px}
+footer{padding:20px 16px 40px;color:var(--mute);font-size:13px;max-width:1240px;margin:0 auto}
+</style>
+<section>
+  <h2>Tu ubicación</h2>
+  <p class="sub">Con ciudad aproximada basta. Latitud norte en positivo; longitud oeste en negativo.</p>
+  <div class="loc">
+    <label>Latitud<input id="lat" type="number" step="0.01" inputmode="decimal"></label>
+    <label>Longitud<input id="lon" type="number" step="0.01" inputmode="decimal"></label>
+    <button id="saveLoc">Aplicar</button>
+    <button id="gpsBtn">Usar GPS</button>
+  </div>
+</section>
+<footer>Posiciones calculadas en el teléfono con fórmulas simplificadas: precisión de 1° a 2°, suficiente para ubicar y orientarse. La Luna puede variar hasta 1°.</footer>
+
+<script>
+{
+const D=Math.PI/180;
+const sn=x=>Math.sin(x*D),cs=x=>Math.cos(x*D),nrm=a=>((a%360)+360)%360;
+const at2=(y,x)=>Math.atan2(y,x)/D,asn=x=>Math.asin(Math.max(-1,Math.min(1,x)))/D;
+
+// estrellas: clave, nombre, AR (h), Dec (°), magnitud
+const S=[
+['sirius','Sirio',6.752,-16.716,-1.46],['canopus','Canopo',6.399,-52.696,-0.74],['arct','Arturo',14.261,19.182,-0.05],
+['rigil','Alfa Centauri',14.660,-60.835,-0.27],['vega','Vega',18.616,38.784,0.03],['capella','Capella',5.278,45.998,0.08],
+['rigel','Rigel',5.242,-8.202,0.13],['procyon','Proción',7.655,5.225,0.34],['achernar','Achernar',1.629,-57.237,0.46],
+['betel','Betelgeuse',5.919,7.407,0.5],['hadar','Hadar',14.064,-60.373,0.61],['altair','Altair',19.846,8.868,0.76],
+['acrux','Ácrux',12.443,-63.099,0.77],['alde','Aldebarán',4.599,16.509,0.86],['antares','Antares',16.490,-26.432,0.96],
+['spica','Espiga',13.420,-11.161,0.97],['pollux','Pólux',7.755,28.026,1.14],['fomal','Fomalhaut',22.961,-29.622,1.16],
+['deneb','Deneb',20.690,45.280,1.25],['mimosa','Mimosa',12.795,-59.689,1.25],['regulus','Régulo',10.139,11.967,1.35],
+['adhara','Adhara',6.977,-28.972,1.5],['castor','Cástor',7.577,31.888,1.58],['gacrux','Gacrux',12.519,-57.113,1.63],
+['shaula','Shaula',17.560,-37.104,1.62],['bella','Bellatrix',5.419,6.350,1.64],['elnath','Elnath',5.438,28.608,1.65],
+['alnl','Alnilam',5.604,-1.202,1.69],['alnk','Alnitak',5.679,-1.943,1.77],['mint','Mintaka',5.533,-0.299,2.23],
+['saiph','Saiph',5.796,-9.670,2.09],['meis','Meissa',5.585,9.934,3.39],
+['alioth','Alioth',12.900,55.960,1.76],['dubhe','Dubhe',11.062,61.751,1.79],['merak','Merak',11.031,56.382,2.37],
+['phecda','Phecda',11.897,53.695,2.44],['megrez','Megrez',12.257,57.033,3.31],['mizar','Mizar',13.399,54.925,2.23],
+['alkaid','Alkaid',13.792,49.313,1.85],
+['polaris','Estrella Polar',2.530,89.264,1.98],['kochab','Kochab',14.845,74.155,2.08],['pherk','Pherkad',15.345,71.834,3.0],
+['yild','Yildun',17.537,86.586,4.35],['epsu','Épsilon UMi',16.766,82.037,4.2],['zetu','Zeta UMi',15.734,77.795,4.3],['etau','Eta UMi',16.292,75.755,4.95],
+['mirfak','Mirfak',3.405,49.861,1.79],['algol','Algol',3.136,40.956,2.12],
+['schedar','Schedar',0.675,56.537,2.24],['caph','Caph',0.153,59.150,2.28],['navi','Navi',0.945,60.717,2.47],['ruch','Ruchbah',1.430,60.235,2.68],['segin','Segin',1.907,63.670,3.37],
+['alphard','Alphard',9.460,-8.659,1.98],['hamal','Hamal',2.120,23.462,2.0],
+['denebola','Denébola',11.818,14.572,2.14],['algieba','Algieba',10.333,19.842,2.08],['zosma','Zosma',11.235,20.524,2.56],
+['etaleo','Eta Leonis',10.122,16.763,3.5],['adhaf','Adhafera',10.278,23.417,3.4],['rasalas','Rasalas',9.879,26.007,3.9],['epsleo','Épsilon Leonis',9.764,23.774,2.98],['chertan','Chertan',11.237,15.430,3.3],
+['dsch','Dschubba',16.006,-22.622,2.29],['acrab','Acrab',16.091,-19.806,2.62],['pisco','Pi Scorpii',15.981,-26.114,2.89],
+['tausco','Tau Scorpii',16.598,-28.216,2.82],['epssco','Larawag',16.836,-34.293,2.29],['mu1','Mu Scorpii',16.864,-38.047,3.0],
+['zet2','Zeta Scorpii',16.910,-42.362,3.6],['etasco','Eta Scorpii',17.202,-43.239,3.3],['sargas','Sargas',17.622,-42.998,1.86],
+['iota1','Iota Scorpii',17.793,-40.127,3.0],['kappa','Kappa Scorpii',17.708,-39.030,2.4],
+['sadr','Sadr',20.370,40.257,2.23],['gienah','Gienah',20.770,33.970,2.48],['delcyg','Delta Cygni',19.750,45.131,2.87],['albireo','Albireo',19.512,27.960,3.05],
+['sheliak','Sheliak',18.835,33.363,3.5],['sulafat','Sulafat',18.982,32.690,3.25],['zetlyr','Zeta Lyrae',18.746,37.605,4.3],
+['tarazed','Tarazed',19.771,10.613,2.72],['alshain','Alshain',19.922,6.407,3.71],
+['mirzam','Mirzam',6.378,-17.956,1.98],['wezen','Wezen',7.140,-26.393,1.83],['aludra','Aludra',7.402,-29.303,2.45],
+['alhena','Alhena',6.629,16.399,1.93],['alcy','Pléyades',3.791,24.105,2.87],
+['imai','Imai',12.252,-58.749,2.8],
+['markab','Markab',23.079,15.205,2.49],['scheat','Scheat',23.063,28.083,2.42],['algenib','Algenib',0.220,15.184,2.83],['alpher','Alpheratz',0.140,29.091,2.06],
+['mirach','Mirach',1.162,35.620,2.07],['almach','Almach',2.065,42.330,2.1],
+['izar','Izar',14.750,27.074,2.35],['muphrid','Muphrid',13.911,18.398,2.68],['menk','Menkalinan',5.992,44.948,1.9]
+];
+const SK={};S.forEach(s=>SK[s[0]]=s);
+
+const C=[
+['Orión',[['meis','betel','alnk','alnl','mint','bella','meis'],['betel','bella'],['alnk','saiph','rigel','mint']]],
+['Osa Mayor',[['dubhe','merak','phecda','megrez','dubhe'],['megrez','alioth','mizar','alkaid']]],
+['Osa Menor',[['polaris','yild','epsu','zetu','kochab','pherk','etau','zetu']]],
+['Casiopea',[['caph','schedar','navi','ruch','segin']]],
+['Cruz del Sur',[['acrux','gacrux'],['mimosa','imai']]],
+['Escorpión',[['acrab','dsch','pisco'],['dsch','antares','tausco','epssco','mu1','zet2','etasco','sargas','iota1','kappa','shaula']]],
+['Leo',[['regulus','etaleo','algieba','adhaf','rasalas','epsleo'],['algieba','zosma','denebola','chertan','regulus'],['zosma','chertan']]],
+['Cisne',[['deneb','sadr','albireo'],['delcyg','sadr','gienah']]],
+['Lira',[['vega','zetlyr','sheliak','sulafat','zetlyr']]],
+['Águila',[['tarazed','altair','alshain']]],
+['Can Mayor',[['mirzam','sirius','wezen','aludra'],['wezen','adhara']]],
+['Géminis',[['castor','pollux','alhena']]],
+['Tauro',[['alde','elnath']]],
+['Pegaso',[['markab','scheat','alpher','algenib','markab']]],
+['Andrómeda',[['alpher','mirach','almach']]],
+['Boyero',[['muphrid','arct','izar']]],
+['Auriga',[['capella','menk'],['capella','elnath']]],
+['Perseo',[['mirfak','algol']]],
+['Centauro',[['rigil','hadar']]]
+];
+
+const INFO={
+polaris:'Está casi encima del polo norte celeste: siempre marca el norte. Su altura sobre el horizonte es igual a tu latitud.',
+sirius:'La estrella más brillante de la noche. Sigue la línea del cinturón de Orión hacia abajo a la izquierda y llegas a ella.',
+betel:'Hombro rojizo de Orión. Es una supergigante roja enorme.',rigel:'Pie azul-blanco de Orión.',
+mint:'La estrella del cinturón de Orión que sale casi exactamente por el este y se pone por el oeste.',
+dubhe:'Junto con Merak forma los "punteros": la línea Merak→Dubhe, alargada unas 5 veces, llega a la Estrella Polar.',
+merak:'Junto con Dubhe forma los "punteros" que señalan a la Estrella Polar.',
+acrux:'Pie de la Cruz del Sur. El brazo largo (Gacrux→Ácrux) apunta hacia el sur.',gacrux:'Cabeza de la Cruz del Sur.',
+arct:'Sigue la curva del mango de la Osa Mayor y "arcas hacia Arturo".',vega:'Una de las esquinas del Triángulo de Verano, con Deneb y Altair.',
+antares:'El corazón rojo del Escorpión. Su nombre significa "rival de Marte".',capella:'Estrella amarilla muy brillante en lo alto en las noches de invierno.',
+alde:'El ojo rojo del Toro, cerca del cúmulo de las Pléyades.',alcy:'Cúmulo de estrellas jóvenes; a simple vista se ven 6 o 7.',
+procyon:'Junto con Sirio y Betelgeuse forma el Triángulo de Invierno.',canopus:'Segunda estrella más brillante; desde México se ve baja hacia el sur.',
+rigil:'El sistema estelar más cercano al Sol, a 4.4 años luz.',spica:'Estrella blanco-azulada de Virgo.',regulus:'El corazón del León.',
+deneb:'Cola del Cisne, una de las estrellas más luminosas conocidas.',altair:'Ojo del Águila, en el Triángulo de Verano.',
+castor:'Uno de los gemelos de Géminis.',pollux:'El otro gemelo, más brillante y anaranjado.',fomal:'Estrella solitaria y brillante del cielo de otoño, hacia el sur.'
+};
+
+const PL=[
+{k:'mercury',n:'Mercurio',c:'#d8c7b4',m:0,el:d=>[48.3313+3.24587e-5*d,7.0047+5e-8*d,29.1241+1.01444e-5*d,0.387098,0.205635+5.59e-10*d,168.6562+4.0923344368*d],t:'El planeta más cercano al Sol; solo se ve bajo, cerca del amanecer o el atardecer.'},
+{k:'venus',n:'Venus',c:'#fff4c8',m:-4.2,el:d=>[76.6799+2.4659e-5*d,3.3946+2.75e-8*d,54.891+1.38374e-5*d,0.72333,0.006773-1.302e-9*d,48.0052+1.6021302244*d],t:'El "lucero": lo más brillante después de la Luna. No parpadea.'},
+{k:'mars',n:'Marte',c:'#ff7a59',m:0.5,el:d=>[49.5574+2.11081e-5*d,1.8497-1.78e-8*d,286.5016+2.92961e-5*d,1.523688,0.093405+2.516e-9*d,18.6021+0.5240207766*d],t:'Punto rojizo-anaranjado que no parpadea.'},
+{k:'jupiter',n:'Júpiter',c:'#ffdcae',m:-2.3,el:d=>[100.4542+2.76854e-5*d,1.303-1.557e-7*d,273.8777+1.64505e-5*d,5.20256,0.048498+4.469e-9*d,19.895+0.0830853001*d],t:'Muy brillante y de luz fija. Con binoculares se ven hasta 4 de sus lunas.'},
+{k:'saturn',n:'Saturno',c:'#ecd58e',m:0.8,el:d=>[113.6634+2.3898e-5*d,2.4886-1.081e-7*d,339.3939+2.97661e-5*d,9.55475,0.055546-9.499e-9*d,316.967+0.0334442282*d],t:'Amarillento y de luz tranquila. Con un telescopio pequeño se ven sus anillos.'}
+];
+
+const st={lat:19.71,lon:-98.45,place:'Apan, Hgo. (aprox.)',off:0,az:90,alt:30,fov:90,grid:true,lines:true,sensor:false,sel:null,R:null};
+try{const v=JSON.parse(localStorage.getItem('cielo-loc')||'null');if(v&&isFinite(v.lat)){st.lat=v.lat;st.lon=v.lon;st.place=v.place||'Tu ubicación'}}catch(e){}
+
+const $=id=>document.getElementById(id);
+const cv=$('sky'),cx=cv.getContext('2d');
+let W=0,H=0,dpr=1,objs=[],drawn=[];
+
+function kepler(M,e){let E=M+e/D*sn(M)*(1+e*cs(M));for(let i=0;i<6;i++)E=E-(E-e/D*sn(E)-M)/(1-e*cs(E));return E}
+function sunPos(d){const w=282.9404+4.70935e-5*d,e=0.016709-1.151e-9*d,M=nrm(356.047+0.9856002585*d);const E=kepler(M,e);const x=cs(E)-e,y=Math.sqrt(1-e*e)*sn(E);const r=Math.hypot(x,y),v=at2(y,x);const lon=nrm(v+w);return{lon,r,M,L:nrm(M+w),x:r*cs(lon),y:r*sn(lon)}}
+function ec2eq(x,y,z,d){const o=23.4393-3.563e-7*d;const ye=y*cs(o)-z*sn(o),ze=y*sn(o)+z*cs(o);return{ra:nrm(at2(ye,x)),dec:at2(ze,Math.hypot(x,ye))}}
+function planet(p,d,s){const[N,i,w,a,e,M0]=p.el(d);const M=nrm(M0);const E=kepler(M,e);const xv=a*(cs(E)-e),yv=a*Math.sqrt(1-e*e)*sn(E);const v=at2(yv,xv),r=Math.hypot(xv,yv);
+ const xh=r*(cs(N)*cs(v+w)-sn(N)*sn(v+w)*cs(i)),yh=r*(sn(N)*cs(v+w)+cs(N)*sn(v+w)*cs(i)),zh=r*sn(v+w)*sn(i);return ec2eq(xh+s.x,yh+s.y,zh,d)}
+function moon(d,s){const N=nrm(125.1228-0.0529538083*d),i=5.1454,w=nrm(318.0634+0.1643573223*d),e=0.0549,M=nrm(115.3654+13.0649929509*d);
+ const E=kepler(M,e);const xv=cs(E)-e,yv=Math.sqrt(1-e*e)*sn(E);const v=at2(yv,xv);
+ const xh=cs(N)*cs(v+w)-sn(N)*sn(v+w)*cs(i),yh=sn(N)*cs(v+w)+cs(N)*sn(v+w)*cs(i),zh=sn(v+w)*sn(i);
+ let lon=at2(yh,xh),lat=at2(zh,Math.hypot(xh,yh));const Lm=nrm(N+w+M),Ms=s.M,Dd=nrm(Lm-s.L),F=nrm(Lm-N);
+ lon+=-1.274*sn(M-2*Dd)+0.658*sn(2*Dd)-0.186*sn(Ms)-0.059*sn(2*M-2*Dd)-0.057*sn(M-2*Dd+Ms)+0.053*sn(M+2*Dd)+0.046*sn(2*Dd-Ms)+0.041*sn(M-Ms)-0.035*sn(Dd)-0.031*sn(M+Ms)-0.015*sn(2*F-2*Dd)+0.011*sn(M-4*Dd);
+ lat+=-0.173*sn(F-2*Dd)-0.055*sn(M-F-2*Dd)-0.046*sn(M+F-2*Dd)+0.033*sn(F+2*Dd)+0.017*sn(2*M+F);
+ const q=ec2eq(cs(lat)*cs(lon),cs(lat)*sn(lon),sn(lat),d);const el=Math.acos(cs(lat)*cs(lon-s.lon))/D;q.k=(1-cs(el))/2;q.waxing=nrm(lon-s.lon)<180;return q}
+function altaz(ra,dec,lst){const H=nrm(lst-ra);const alt=asn(sn(dec)*sn(st.lat)+cs(dec)*cs(st.lat)*cs(H));const az=nrm(at2(-sn(H)*cs(dec),sn(dec)*cs(st.lat)-cs(dec)*sn(st.lat)*cs(H)));return{alt,az}}
+const vec=(az,alt)=>[cs(alt)*sn(az),cs(alt)*cs(az),sn(alt)];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+
+function now(){return new Date(Date.now()+st.off*60000)}
+function compute(){
+ const t=now(),jd=t.getTime()/864e5+2440587.5,d=jd-2451543.5;
+ const lst=nrm(280.46061837+360.98564736629*(jd-2451545)+st.lon);
+ const s=sunPos(d),sq=ec2eq(s.x,s.y,0,d);
+ objs=[];
+ S.forEach(x=>{const p=altaz(x[2]*15,x[3],lst);objs.push({k:x[0],n:x[1],m:x[4],type:'Estrella',...p,c:x[4]<0.5?'#ffffff':'#dfe6ff',t:INFO[x[0]]||''})});
+ PL.forEach(p=>{const q=planet(p,d,s);objs.push({k:p.k,n:p.n,m:p.m,type:'Planeta',c:p.c,t:p.t,...altaz(q.ra,q.dec,lst)})});
+ const mq=moon(d,s);const mp=Math.round(mq.k*100);
+ const ph=mq.k<0.03?'Luna nueva':mq.k>0.97?'Luna llena':mq.k<0.45?(mq.waxing?'Creciente':'Menguante'):mq.k<0.55?(mq.waxing?'Cuarto creciente':'Cuarto menguante'):(mq.waxing?'Gibosa creciente':'Gibosa menguante');
+ objs.push({k:'moon',n:'Luna',m:-10,type:ph+' · '+mp+'% iluminada',c:'#f4f1e4',t:'Su lado iluminado siempre apunta hacia donde está el Sol (bajo el horizonte de noche): sirve para saber dónde quedan el este y el oeste.',ill:mq.k,...altaz(mq.ra,mq.dec,lst)});
+ objs.push({k:'sun',n:'Sol',m:-26,type:'Estrella',c:'#ffe27a',t:'Sale por el este y se pone por el oeste. Nunca lo mires directo.',...altaz(sq.ra,sq.dec,lst)});
+ objs.forEach(o=>o.v=vec(o.az,o.alt));
+ return{t,lst}
+}
+
+function basis(){
+ if(st.sensor&&st.R)return st.R;
+ const f=vec(st.az,st.alt),r=[cs(st.az),-sn(st.az),0],u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];return{f,r,u}
+}
+function proj(v,B,sc){const Z=dot(v,B.f);if(Z<-0.2)return null;const k=2/(1+Z);return[W/2+k*dot(v,B.r)*sc,H/2-k*dot(v,B.u)*sc,Z]}
+
+const dirN=a=>['norte','noreste','este','sureste','sur','suroeste','oeste','noroeste'][Math.round(nrm(a)/45)%8];
+
+function draw(){
+ const {t}=compute();
+ cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,W,H);
+ const sun=objs.find(o=>o.k==='sun');
+ if(!st.sensor){const day=Math.max(0,Math.min(1,(sun.alt+12)/18));cx.fillStyle=`rgb(${5+day*40|0},${7+day*70|0},${26+day*110|0})`;cx.fillRect(0,0,W,H)}
+ const B=basis(),sc=Math.min(W,H)/2/(2*Math.tan(st.fov/4*D))*(Math.max(W,H)/Math.min(W,H))**0.3;
+ const line=(pts,col,w,dash)=>{cx.strokeStyle=col;cx.lineWidth=w;cx.setLineDash(dash||[]);cx.beginPath();let pen=false;pts.forEach(v=>{const p=proj(v,B,sc);if(!p){pen=false;return}pen?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]);pen=true});cx.stroke();cx.setLineDash([])};
+ // suelo
+ const hz=[];for(let a=0;a<=360;a+=4)hz.push(vec(a,0));
+ if(st.grid){[30,60].forEach(al=>{const p=[];for(let a=0;a<=360;a+=5)p.push(vec(a,al));line(p,'#7fe3ff30',1)});for(let a=0;a<360;a+=45){const p=[];for(let al=0;al<=90;al+=5)p.push(vec(a,al));line(p,'#7fe3ff22',1)}}
+ line(hz,'#7fe3ffaa',1.6);
+ cx.font='600 15px Sora,sans-serif';cx.textAlign='center';
+ [['N',0],['NE',45],['E',90],['SE',135],['S',180],['SO',225],['O',270],['NO',315]].forEach(([l,a])=>{const p=proj(vec(a,0),B,sc);if(p&&p[2]>0){cx.fillStyle=l.length===1?'#7fe3ff':'#7fe3ffaa';cx.fillText(l,p[0],p[1]-8)}});
+ // constelaciones
+ if(st.lines){cx.font='13px Sora,sans-serif';C.forEach(([n,paths])=>{let sx=0,sy=0,c=0,vis=false;paths.forEach(path=>{const vs=path.map(k=>objs.find(o=>o.k===k).v);line(vs,'#8f9cff66',1.2);vs.forEach(v=>{const p=proj(v,B,sc);if(p&&p[2]>0.3){sx+=p[0];sy+=p[1];c++}})});
+  if(c>1){cx.fillStyle='#b9c2ffbb';cx.fillText(n,sx/c,sy/c+18)}})}
+ // objetos
+ drawn=[];
+ objs.slice().sort((a,b)=>b.m-a.m).forEach(o=>{const p=proj(o.v,B,sc);if(!p||p[0]<-40||p[0]>W+40||p[1]<-40||p[1]>H+40)return;
+  const below=o.alt<0;cx.globalAlpha=below?0.35:1;
+  let r;
+  if(o.k==='moon'){r=14;drawMoon(p,o,B,sc,sun)}
+  else if(o.k==='sun'){r=16;cx.fillStyle=o.c;cx.beginPath();cx.arc(p[0],p[1],r,0,7);cx.fill()}
+  else{r=Math.max(1.2,4.6-o.m*0.95);if(o.type==='Planeta')r=Math.max(r,4);cx.fillStyle=o.c;cx.shadowColor=o.c;cx.shadowBlur=o.m<1.5?10:0;cx.beginPath();cx.arc(p[0],p[1],r,0,7);cx.fill();cx.shadowBlur=0}
+  if(o.m<1.6||o.type==='Planeta'||o.k==='polaris'||o.k==='alcy'){cx.fillStyle=o.type==='Planeta'?o.c:'#eef1ffdd';cx.font=(o.type==='Planeta'||o.k==='moon'?'600 14px':'12px')+' Sora,sans-serif';cx.textAlign='left';cx.fillText(o.n,p[0]+r+4,p[1]+4);cx.textAlign='center'}
+  if(st.sel===o.k){cx.strokeStyle='#7fe3ff';cx.lineWidth=2;cx.beginPath();cx.arc(p[0],p[1],r+9,0,7);cx.stroke()}
+  cx.globalAlpha=1;drawn.push({o,x:p[0],y:p[1]})});
+ // flecha al seleccionado
+ if(st.sel){const o=objs.find(x=>x.k===st.sel);const X=dot(o.v,B.r),Y=dot(o.v,B.u),Z=dot(o.v,B.f);const p=proj(o.v,B,sc);
+  if(!p||p[0]<0||p[0]>W||p[1]<0||p[1]>H){const a=Math.atan2(-Y,X)+(Z<-0.2&&Math.hypot(X,Y)<0.05?Math.PI/2:0);const R=Math.min(W,H)/2-34;const ax=W/2+Math.cos(a)*R,ay=H/2+Math.sin(a)*R;
+   cx.save();cx.translate(ax,ay);cx.rotate(a);cx.fillStyle='#7fe3ff';cx.beginPath();cx.moveTo(16,0);cx.lineTo(-10,-11);cx.lineTo(-10,11);cx.fill();cx.restore();cx.fillStyle='#7fe3ff';cx.font='600 13px Sora';cx.fillText(o.n,ax-Math.cos(a)*30,ay-Math.sin(a)*30)}}
+ const hd=st.sensor?'Apuntando al '+dirN(at2(B.f[0],B.f[1]))+' · '+Math.round(asn(B.f[2]))+'° de altura':'Mirando al '+dirN(st.az)+' · '+Math.round(st.alt)+'° de altura';
+ $('hud').textContent=hd+(sun.alt>-6?' · hay luz de día o crepúsculo':'');
+ $('tlabel').textContent=t.toLocaleString('es-MX',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+}
+function drawMoon(p,o,B,sc,sun){const r=14;const toward=o.v.map((c,i)=>c+0.15*(sun.v[i]-c));const q=proj(toward,B,sc);const a=q?Math.atan2(q[1]-p[1],q[0]-p[0]):0;
+ cx.save();cx.translate(p[0],p[1]);cx.rotate(a);cx.fillStyle='#2b2f45';cx.beginPath();cx.arc(0,0,r,0,7);cx.fill();
+ cx.fillStyle=o.c;cx.beginPath();cx.arc(0,0,r,-Math.PI/2,Math.PI/2);cx.fill();const ex=r*Math.abs(2*o.ill-1);
+ cx.fillStyle=o.ill<0.5?'#2b2f45':o.c;cx.beginPath();cx.ellipse(0,0,Math.max(ex,0.1),r,0,0,7);cx.fill();cx.restore()}
+
+function list(){
+ const vis=objs.filter(o=>o.alt>0&&(o.type!=='Estrella'||o.m<1.7||o.k==='polaris')&&o.k!=='sun'||(o.k==='sun'&&o.alt>0)).sort((a,b)=>a.m-b.m).slice(0,18);
+ $('list').innerHTML=vis.length?vis.map(o=>`<button data-k="${o.k}"><span><b>${o.n}</b><small>${o.k==='moon'?o.type+' · ':o.type==='Planeta'?'Planeta · ':''}${dirN(o.az)[0].toUpperCase()+dirN(o.az).slice(1)}, ${Math.round(o.alt)}° (≈${Math.max(1,Math.round(o.alt/10))} puño${Math.round(o.alt/10)>1?'s':''})</small></span><span class="dot" style="background:${o.c}"></span></button>`).join(''):'<p class="sub">Nada brillante sobre el horizonte en este momento.</p>';
+ guide();
+}
+function g(k){return objs.find(o=>o.k===k)}
+function guide(){
+ const P=g('polaris'),A=g('acrux'),M=g('mint'),Mo=g('moon'),Su=g('sun'),Db=g('dubhe'),Cs=g('navi');
+ const cards=[
+ [P.alt>3,'La Estrella Polar marca el norte',`No es la más brillante: es una estrella mediana y casi no se mueve. Encuéntrala con los punteros de la Osa Mayor (Merak → Dubhe, alarga 5 veces esa distancia) o con la "W" de Casiopea, que queda del otro lado. Ponte de frente a ella: tienes el norte enfrente, el sur atrás, el este a la derecha y el oeste a la izquierda.`,P.alt>3?`Ahora está a ${Math.round(P.alt)}° de altura hacia el norte (≈${Math.round(P.alt/10)} puños). Esa altura es tu latitud. Osa Mayor: ${Db.alt>0?'visible, '+Math.round(Db.alt)+'°':'bajo el horizonte'}; Casiopea: ${Cs.alt>0?'visible, '+Math.round(Cs.alt)+'°':'bajo el horizonte'}.`:'Desde tu latitud no se ve.'],
+ [M.alt>0,'Orión: el este y el oeste',`Las tres estrellas en fila del cinturón de Orión son fáciles de reconocer. Mintaka, la de la derecha, sale casi justo por el este y se pone casi justo por el oeste en cualquier parte del mundo. Además, el cinturón señala hacia Sirio por un lado y hacia Aldebarán y las Pléyades por el otro.`,M.alt>0?`Ahora Orión está visible al ${dirN(M.az)}, a ${Math.round(M.alt)}°.`:'Orión no está sobre el horizonte ahora; se ve mejor en noches de diciembre a marzo.'],
+ [A.alt>0,'La Cruz del Sur marca el sur',`Prolonga el brazo largo de la cruz (de Gacrux hacia Ácrux) unas 4.5 veces y baja una línea recta hasta el horizonte: ahí está el sur. Las dos estrellas brillantes de al lado (Alfa Centauri y Hadar) ayudan a confirmarla y a no confundirla con la "falsa cruz".`,A.alt>0?`Ahora está visible al ${dirN(A.az)}, baja: ${Math.round(A.alt)}°.`:'No está sobre el horizonte ahora. Desde el centro de México se ve baja hacia el sur sobre todo en las madrugadas de invierno y las noches de primavera.'],
+ [Mo.alt>0,'La Luna señala dónde está el Sol',`El lado iluminado de la Luna apunta hacia el Sol. Por la tarde-noche (creciente) brilla su lado oeste; en la madrugada (menguante) brilla su lado este. Una regla práctica: si dibujas una línea que toque las dos puntas de la Luna en cuarto y la bajas hasta el horizonte, cae más o menos hacia el sur (en el hemisferio norte).`,Mo.alt>0?`Ahora: ${Mo.type}, al ${dirN(Mo.az)}, a ${Math.round(Mo.alt)}°.`:`La Luna está bajo el horizonte (${Mo.type.toLowerCase()}).`],
+ [true,'Las estrellas giran en torno a la Polar',`Todo el cielo gira unos 15° por hora: las estrellas salen por el este, alcanzan su punto más alto en el sur (mirando desde México) y se ponen por el oeste. Las que están cerca de la Polar dan vueltas a su alrededor sin ocultarse. Si observas una estrella unos minutos junto a un poste: si sube, miras al este; si baja, al oeste.`,'Funciona siempre que veas estrellas.'],
+ [true,'Planetas vs. estrellas',`Los planetas casi no parpadean, tienen luz más fija y siempre andan sobre la misma franja del cielo (la eclíptica), la misma ruta que siguen el Sol y la Luna. Si ves un punto muy brillante que no titila cerca de esa línea, probablemente es Venus o Júpiter.`,'Revisa la lista de arriba para saber cuáles hay ahora.'],
+ [Su.alt>-6,'De día: el Sol y una sombra',`Clava un palito, marca la punta de su sombra, espera 15 minutos y marca de nuevo. La línea de la primera marca a la segunda va de oeste a este. Al mediodía la sombra apunta casi al norte desde México.`,Su.alt>0?`Ahora el Sol está al ${dirN(Su.az)}, a ${Math.round(Su.alt)}°.`:'Es de noche: usa las estrellas.']
+ ];
+ $('guide').innerHTML=cards.map(([ok,h,p,s])=>`<div class="g ${ok?'ok':''}"><h3>${h}</h3><p>${p}</p><div class="st">${ok?'Sirve ahora · ':''}${s}</div></div>`).join('');
+}
+
+function resize(){dpr=window.devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;draw()}
+const ro=new ResizeObserver(resize);ro.observe(cv);
+
+function select(o){st.sel=o.k;$('cardT').textContent=o.n;$('cardS').textContent=o.type+' · al '+dirN(o.az)+', '+Math.round(o.alt)+'° de altura'+(o.alt<0?' (bajo el horizonte)':'');$('cardD').textContent=o.t;$('card').style.display='block';draw()}
+$('cardX').onclick=()=>{st.sel=null;$('card').style.display='none';draw()};
+
+// arrastrar y tocar
+let drag=null,pts=new Map();
+cv.addEventListener('pointerdown',e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,moved:0,d0:pts.size===2?dist():0,f0:st.fov}});
+function dist(){const a=[...pts.values()];return Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1])}
+cv.addEventListener('pointermove',e=>{if(!drag||!pts.has(e.pointerId))return;pts.set(e.pointerId,[e.clientX,e.clientY]);
+ if(pts.size===2){if(!drag.d0){drag.d0=dist();drag.f0=st.fov}st.fov=Math.max(20,Math.min(150,drag.f0*drag.d0/dist()));drag.moved=99;draw();return}
+ if(st.sensor)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.moved+=Math.abs(dx)+Math.abs(dy);const k=st.fov/Math.min(W,H)*1.1;
+ st.az=nrm(st.az-dx*k);st.alt=Math.max(-30,Math.min(90,st.alt+dy*k));drag.x=e.clientX;drag.y=e.clientY;draw()});
+cv.addEventListener('pointerup',e=>{pts.delete(e.pointerId);if(drag&&drag.moved<8&&pts.size===0){const r=cv.getBoundingClientRect();const x=e.clientX-r.left,y=e.clientY-r.top;let best=null,bd=30;drawn.forEach(d=>{const dd=Math.hypot(d.x-x,d.y-y);if(dd<bd){bd=dd;best=d.o}});if(best)select(best)}if(pts.size===0)drag=null});
+cv.addEventListener('pointercancel',e=>{pts.delete(e.pointerId);drag=null});
+cv.addEventListener('wheel',e=>{e.preventDefault();st.fov=Math.max(20,Math.min(150,st.fov*(e.deltaY>0?1.1:0.9)));draw()},{passive:false});
+
+$('dirs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.up){st.alt=89}else{st.az=+b.dataset.az;st.alt=25}draw()};
+$('zin').onclick=()=>{st.fov=Math.max(20,st.fov*0.75);draw()};$('zout').onclick=()=>{st.fov=Math.min(150,st.fov/0.75);draw()};
+$('gridBtn').onclick=e=>{st.grid=!st.grid;e.target.classList.toggle('on',st.grid);draw()};
+$('linesBtn').onclick=e=>{st.lines=!st.lines;e.target.classList.toggle('on',st.lines);draw()};
+$('tslider').oninput=e=>{st.off=+e.target.value;draw();list()};
+$('nowBtn').onclick=()=>{st.off=0;$('tslider').value=0;draw();list()};
+$('list').onclick=e=>{const b=e.target.closest('button');if(!b)return;const o=g(b.dataset.k);if(!st.sensor){st.az=o.az;st.alt=Math.max(-10,Math.min(85,o.alt))}select(o);$('stage').scrollIntoView({behavior:'smooth'})};
+
+function setLoc(lat,lon,place){st.lat=lat;st.lon=lon;st.place=place;$('lat').value=lat.toFixed(2);$('lon').value=lon.toFixed(2);$('where').textContent=place+' · '+lat.toFixed(2)+'°, '+lon.toFixed(2)+'°';try{localStorage.setItem('cielo-loc',JSON.stringify({lat,lon,place}))}catch(e){}draw();list()}
+$('saveLoc').onclick=()=>{const a=parseFloat($('lat').value),b=parseFloat($('lon').value);if(isFinite(a)&&isFinite(b)&&Math.abs(a)<=90&&Math.abs(b)<=180)setLoc(a,b,'Ubicación manual');else $('msg').textContent='Revisa la latitud y la longitud.'};
+function gps(quiet){if(!navigator.geolocation){if(!quiet)$('msg').textContent='Este navegador no da tu ubicación; escríbela abajo.';return}
+ navigator.geolocation.getCurrentPosition(p=>setLoc(p.coords.latitude,p.coords.longitude,'Tu ubicación (GPS)'),()=>{if(!quiet)$('msg').textContent='No se pudo leer el GPS aquí. Puedes escribir tu latitud y longitud abajo.'},{timeout:8000})}
+$('gpsBtn').onclick=()=>gps(false);
+
+// cámara + brújula
+let sm=null;
+function onOri(e){let a=e.alpha,b=e.beta,c=e.gamma;if(a==null)return;if(e.webkitCompassHeading!=null)a=360-e.webkitCompassHeading;
+ const ca=cs(a),sa=sn(a),cb=cs(b),sb=sn(b),cg=cs(c),sg=sn(c);
+ const m=[[ca*cg-sa*sb*sg,-cb*sa,ca*sg+cg*sa*sb],[cg*sa+ca*sb*sg,ca*cb,sa*sg-ca*cg*sb],[-cb*sg,sb,cb*cg]];
+ const col=j=>[m[0][j],m[1][j],m[2][j]];const r=col(0),u=col(1),f=col(2).map(x=>-x);
+ const nv=v=>{const l=Math.hypot(...v);return v.map(x=>x/l)};
+ if(!sm)sm={f,r,u};else{const s=0.25;['f','r','u'].forEach(k=>{sm[k]=nv(sm[k].map((x,i)=>x+(({f,r,u})[k][i]-x)*s))})}
+ st.R=sm}
+let raf=0;function loop(){draw();raf=requestAnimationFrame(loop)}
+$('camBtn').onclick=async()=>{
+ if(st.sensor){st.sensor=false;cancelAnimationFrame(raf);const v=$('cam');if(v.srcObject)v.srcObject.getTracks().forEach(t=>t.stop());v.style.display='none';$('camBtn').classList.remove('on');$('camBtn').textContent='Usar cámara y brújula';draw();return}
+ $('msg').textContent='';let okS=false,okC=false;
+ try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){okS=(await DeviceOrientationEvent.requestPermission())==='granted'}else okS='ondeviceorientationabsolute' in window||'ondeviceorientation' in window}catch(e){okS=false}
+ try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});const v=$('cam');v.srcObject=s;v.style.display='block';okC=true}catch(e){}
+ if(okS){if('ondeviceorientationabsolute' in window)addEventListener('deviceorientationabsolute',onOri);else addEventListener('deviceorientation',onOri)}
+ gps(true);
+ setTimeout(()=>{if(!st.R){$('msg').textContent=okC?'La cámara funciona, pero este navegador no entrega la brújula. Mueve el cielo con el dedo.':'Aquí no hay acceso a la cámara ni a la brújula (la vista de Claude los bloquea). Abre la página en Chrome desde un enlace https para usarlos. Mientras, mueve el cielo con el dedo.';if(!okC)return}
+  st.sensor=!!st.R;$('camBtn').classList.add('on');$('camBtn').textContent='Salir de la cámara';if(st.sensor)loop();else draw()},1200)};
+
+setLoc(st.lat,st.lon,st.place);
+setInterval(()=>{if(!st.sensor){draw();list()}},60000);
+}
+</script>
+</body>
+</html>
