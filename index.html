@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mapa del cielo</title>
 <meta name="claude:search" content="Mapa del cielo interactivo que muestra estrellas, planetas, la Luna y constelaciones según la ubicación y la hora. Se mueve con el dedo o con la cámara y la brújula del teléfono, y da una guía para orientarse con la estrella Polar, la Cruz del Sur y Orión. Se parece a apps como Sky Map o Stellarium.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a0d22">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#0a0d22;--deep:#05071a;--ink:#eef1ff;--mute:#a6acd6;--line:#262c5a;--ice:#7fe3ff;--coral:#ff8a7a}
@@ -362,6 +366,7 @@ $('camBtn').onclick=async()=>{
 
 setLoc(st.lat,st.lon,st.place);
 setInterval(()=>{if(!st.sensor){draw();list()}},60000);
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
 }
 </script>
 </body>
